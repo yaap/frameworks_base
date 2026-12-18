@@ -20,6 +20,7 @@ import android.app.Application;
 import android.content.Context;
 import android.content.res.Resources;
 import android.os.Build;
+import android.os.SystemProperties;
 import android.util.Log;
 
 import com.android.internal.R;
@@ -39,6 +40,7 @@ public final class PixelPropsUtils {
     private static final String PACKAGE_GMS = "com.google.android.gms";
     private static final String PROCESS_GMS_UNSTABLE = PACKAGE_GMS + ".unstable";
     private static final String VERSION_PREFIX = "VERSION.";
+    private static final String APPCOMPAT_OVERRIDE_PREFIX = "ro.appcompat_override.";
 
     private static final Field OFFSET_FIELD;
     private static final Unsafe UNSAFE;
@@ -203,6 +205,55 @@ public final class PixelPropsUtils {
                 } catch (Exception ignored) {}
             }
         }
+    }
+
+    // called from system_server before forking, only DroidGuard gets the overrides
+    public static boolean shouldOverrideSysprops(Context context, String processName) {
+        if (!PROCESS_GMS_UNSTABLE.equals(processName)) {
+            return false;
+        }
+        final PixelPropsUtils ppu = getInstance(context);
+        if (ppu == null) {
+            return false;
+        }
+        ppu.publishSyspropOverrides();
+        return true;
+    }
+
+    private synchronized void publishSyspropOverrides() {
+        final String spl = (String) certifiedProps.get(VERSION_PREFIX + "SECURITY_PATCH");
+        final String sdk = String.valueOf(
+                certifiedProps.get(VERSION_PREFIX + "DEVICE_INITIAL_SDK_INT"));
+
+        Map<String, String> overrides = new HashMap<>();
+        overrides.put("ro.build.fingerprint", (String) certifiedProps.get("FINGERPRINT"));
+        overrides.put("ro.build.version.security_patch", spl);
+        overrides.put("ro.product.brand", (String) certifiedProps.get("BRAND"));
+        overrides.put("ro.product.manufacturer", (String) certifiedProps.get("MANUFACTURER"));
+        overrides.put("ro.product.model", (String) certifiedProps.get("MODEL"));
+        overrides.put("ro.product.device", (String) certifiedProps.get("DEVICE"));
+        overrides.put("ro.product.name", (String) certifiedProps.get("PRODUCT"));
+        overrides.put("ro.product.first_api_level", sdk);
+        overrides.put("ro.board.first_api_level", sdk);
+        overrides.put("ro.board.api_level", sdk);
+        overrides.put("ro.vendor.api_level", sdk);
+        overrides.put("ro.vendor.build.security_patch", spl);
+        overrides.put("init.svc.adbd", "stopped");
+        overrides.put("sys.usb.state", "mtp");
+
+        overrides.forEach((name, value) -> {
+            // skip props this build doesn't have
+            if (SystemProperties.get(name, "").isEmpty()) return;
+            final String override = APPCOMPAT_OVERRIDE_PREFIX + name;
+            // ro props are write once, setting an existing override crashes init
+            if (SystemProperties.find(override) != null) return;
+            try {
+                SystemProperties.set(override, value);
+                Logger.d("Overriding " + name + " with " + value);
+            } catch (Exception e) {
+                Logger.e("Failed to override " + name, e);
+            }
+        });
     }
 
     public static boolean getIsEnabled() {
