@@ -39,8 +39,10 @@ using namespace renderthread;
 
 static float getEffectiveTargetHdrSdrRatio(float targetSdrHdrRatio,
                                            const SkGainmapInfo& gainmapInfo) {
-    // Force whichever ratio is highest, to allow providing additional headroom
-    if (gainmapInfo.fBaseImageType == SkGainmapInfo::BaseImageType::kSDR) {
+    // Force whichever ratio is highest, to allow providing additional headroom.
+    // Only when the display has headroom: on an SDR target the boost would clip.
+    if (gainmapInfo.fBaseImageType == SkGainmapInfo::BaseImageType::kSDR &&
+        targetSdrHdrRatio > gainmapInfo.fDisplayRatioSdr) {
         return std::max(targetSdrHdrRatio, gainmapInfo.fDisplayRatioHdr);
     }
 
