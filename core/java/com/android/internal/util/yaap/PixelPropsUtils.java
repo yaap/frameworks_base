@@ -66,6 +66,7 @@ public final class PixelPropsUtils {
     }
 
     private final HashMap<String, Object> certifiedProps;
+    private final HashMap<String, String> certifiedSysProps;
 
     private static final Set<String> finskyProps = Set.of(
         "FINGERPRINT",
@@ -110,7 +111,8 @@ public final class PixelPropsUtils {
         final String cert_spl_str = res.getString(R.string.cert_spl);
         final String cert_spl = cert_spl_str.isEmpty() ? Build.VERSION.SECURITY_PATCH : cert_spl_str;
         final String cert_manufacturer = res.getString(R.string.cert_manufacturer);
-        final int cert_sdk = Integer.parseInt(res.getString(R.string.cert_sdk));
+        final String cert_sdk_str = res.getString(R.string.cert_sdk);
+        final int cert_sdk = Integer.parseInt(cert_sdk_str);
 
         Map<String, Object> tMap = new HashMap<>();
         String[] sections = cert_fp.split("/");
@@ -137,6 +139,23 @@ public final class PixelPropsUtils {
         if (!Build.TAGS.equals("release-keys"))
             tMap.put("TAGS", "release-keys");
         certifiedProps = new HashMap<>(tMap);
+
+        Map<String, String> tmpMap = new HashMap<>();
+        tmpMap.put("ro.build.fingerprint", cert_fp);
+        tmpMap.put("ro.build.version.security_patch", cert_spl);
+        tmpMap.put("ro.product.brand", sections[0]);
+        tmpMap.put("ro.product.manufacturer", cert_manufacturer);
+        tmpMap.put("ro.product.model", cert_model);
+        tmpMap.put("ro.product.device", cert_device);
+        tmpMap.put("ro.product.name", sections[1]);
+        tmpMap.put("ro.product.first_api_level", cert_sdk_str);
+        tmpMap.put("ro.board.first_api_level", cert_sdk_str);
+        tmpMap.put("ro.board.api_level", cert_sdk_str);
+        tmpMap.put("ro.vendor.api_level", cert_sdk_str);
+        tmpMap.put("ro.vendor.build.security_patch", cert_spl);
+        tmpMap.put("init.svc.adbd", "stopped");
+        tmpMap.put("sys.usb.state", "mtp");
+        certifiedSysProps = new HashMap<>(tmpMap);
     }
 
     public void setProps(String packageName) {
@@ -198,7 +217,7 @@ public final class PixelPropsUtils {
                 Logger.e("Unsupported type " + type.getName(), new IllegalStateException());
             }
         } catch (Exception e) {
-            Logger.e("Failed to set prop " + key, e);
+            Logger.e("Failed setting prop " + key, e);
         } finally {
             if (field != null) {
                 try {
@@ -222,37 +241,23 @@ public final class PixelPropsUtils {
     }
 
     private synchronized void publishSyspropOverrides() {
-        final String spl = (String) certifiedProps.get(VERSION_PREFIX + "SECURITY_PATCH");
-        final String sdk = String.valueOf(
-                certifiedProps.get(VERSION_PREFIX + "DEVICE_INITIAL_SDK_INT"));
-
-        Map<String, String> overrides = new HashMap<>();
-        overrides.put("ro.build.fingerprint", (String) certifiedProps.get("FINGERPRINT"));
-        overrides.put("ro.build.version.security_patch", spl);
-        overrides.put("ro.product.brand", (String) certifiedProps.get("BRAND"));
-        overrides.put("ro.product.manufacturer", (String) certifiedProps.get("MANUFACTURER"));
-        overrides.put("ro.product.model", (String) certifiedProps.get("MODEL"));
-        overrides.put("ro.product.device", (String) certifiedProps.get("DEVICE"));
-        overrides.put("ro.product.name", (String) certifiedProps.get("PRODUCT"));
-        overrides.put("ro.product.first_api_level", sdk);
-        overrides.put("ro.board.first_api_level", sdk);
-        overrides.put("ro.board.api_level", sdk);
-        overrides.put("ro.vendor.api_level", sdk);
-        overrides.put("ro.vendor.build.security_patch", spl);
-        overrides.put("init.svc.adbd", "stopped");
-        overrides.put("sys.usb.state", "mtp");
-
-        overrides.forEach((name, value) -> {
+        certifiedSysProps.forEach((key, value) -> {
             // skip props this build doesn't have
-            if (SystemProperties.get(name, "").isEmpty()) return;
-            final String override = APPCOMPAT_OVERRIDE_PREFIX + name;
+            if (SystemProperties.get(key).isEmpty()) {
+                Logger.d("Missing sysprop " + key + " - Skipping");
+                return;
+            }
+            final String override = APPCOMPAT_OVERRIDE_PREFIX + key;
             // ro props are write once, setting an existing override crashes init
-            if (SystemProperties.find(override) != null) return;
+            if (SystemProperties.find(override) != null) {
+                Logger.d("Already overridden " + key + " - Skipping");
+                return;
+            }
             try {
+                Logger.d("Overriding sysprop " + key + " to " + value);
                 SystemProperties.set(override, value);
-                Logger.d("Overriding " + name + " with " + value);
             } catch (Exception e) {
-                Logger.e("Failed to override " + name, e);
+                Logger.e("Failed overriding sysprop " + key, e);
             }
         });
     }
