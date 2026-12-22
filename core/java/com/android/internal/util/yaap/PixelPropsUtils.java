@@ -153,6 +153,7 @@ public final class PixelPropsUtils {
         tmpMap.put("ro.board.api_level", cert_sdk_str);
         tmpMap.put("ro.vendor.api_level", cert_sdk_str);
         tmpMap.put("ro.vendor.build.security_patch", cert_spl);
+        tmpMap.put("ro.vendor.boot_security_patch", cert_spl);
         tmpMap.put("init.svc.adbd", "stopped");
         tmpMap.put("sys.usb.state", "mtp");
         certifiedSysProps = new HashMap<>(tmpMap);
